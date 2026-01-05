@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Super Breakout DX</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { background: #0f0f1a; color: #fff; text-align: center; font-family: sans-serif; overflow: hidden; margin: 0; touch-action: none; }
+        canvas { background: #000; display: block; margin: 5px auto; border: 2px solid #00d4ff; max-width: 92%; height: auto; touch-action: none; }
+        .ui { padding: 5px; font-size: 16px; display: flex; justify-content: space-around; align-items: center; }
+        input { background: #222; border: 1px solid #00d4ff; color: white; padding: 5px; border-radius: 5px; width: 70px; }
+        #rankingBox { background: rgba(0,212,255,0.1); margin: 5px; padding: 8px; border-radius: 10px; font-size: 12px; border: 1px solid #00d4ff; }
+    </style>
+</head>
+<body>
+    <div class="ui">
+        <input type="text" id="playerName" placeholder="なまえ" maxlength="8">
+        <div style="color:#ff0">ST:<span id="stageNum">1</span></div>
+        <span>SCORE:<span id="score">0</span></span>
+    </div>
+    <canvas id="gameCanvas" width="360" height="420"></canvas>
+    <div id="rankingBox">🏆 TOP3: <span id="rankingList">読み込み中...</span></div>
+
+<script>
+    // URLとKEY（君の最新のものだよ！）
+    const SUPABASE_URL = 'https://vjpuuyarxjvfclhaynjf.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZqcHV1eWFyeGp2ZmNsaGF5bmpmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njc1NjMyNjgsImV4cCI6MjA4MzEzOTI2OH0.YKlFSLmdA6s4U8Bq6IvevvgYfG8_Zi_T-N0lYkd_J40';
+    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    let score = 0, stage = 1, gameActive = true;
+    let paddleWidth = 85, paddleX = (canvas.width - paddleWidth) / 2;
+    let ballX = 180, ballY = 350, dx = 3, dy = -3;
+    let bricks = [];
+
+    function initBricks() {
+        bricks = [];
+        for(let c=0; c<5; c++) {
+            bricks[c] = [];
+            for(let r=0; r<5; r++) { bricks[c][r] = { x: c*68+12, y: r*22+50, status: 1 }; }
+        }
+    }
+
+    // ★ランキング取得（失敗してもゲームを止めない！）
+    async function loadRanking() {
+        try {
+            const { data } = await supabaseClient.from('leaderboard').select('name, score').order('score', { ascending: false }).limit(3);
+            if (data) document.getElementById("rankingList").innerText = data.map(d => `${d.name || 'ななし'}:${d.score}`).join(" / ");
+        } catch(e) { console.log("Rank error"); }
+    }
+
+    // ★スコア保存
+    async function saveScore() {
+        const name = document.getElementById("playerName").value || "ななし";
+        await supabaseClient.from('leaderboard').insert([{ name, score }]);
+    }
+
+    function move(clientX) {
+        const rect = canvas.getBoundingClientRect();
+        paddleX = (clientX - rect.left) * (canvas.width / rect.width) - paddleWidth / 2;
+    }
+    canvas.addEventListener("touchmove", (e) => { e.preventDefault(); move(e.touches[0].clientX); }, {passive: false});
+    canvas.addEventListener("mousemove", (e) => move(e.clientX));
+
+    function draw() {
+        if(!gameActive) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        let activeCount = 0;
+        bricks.forEach((col, c) => col.forEach((b, r) => {
+            if(b.status === 1) {
+                ctx.fillStyle = `hsl(${(r * 40 + stage * 60) % 360}, 70%, 60%)`;
+                ctx.fillRect(b.x, b.y, 60, 18);
+                activeCount++;
+            }
+        }));
+
+        if(activeCount === 0) {
+            stage++; document.getElementById("stageNum").innerText = stage;
+            dx *= 1.2; dy *= 1.2; ballX = 180; ballY = 350;
+            initBricks(); return;
+        }
+
+        ctx.fillStyle = "#00d4ff";
+        ctx.fillRect(paddleX, canvas.height-20, paddleWidth, 10);
+        ctx.beginPath(); ctx.arc(ballX, ballY, 7, 0, Math.PI*2);
+        ctx.fillStyle = "#fff"; ctx.fill();
+
+        if(ballX + dx > canvas.width || ballX + dx < 0) dx = -dx;
+        if(ballY + dy < 0) dy = -dy;
+        else if(ballY + dy > canvas.height-20) {
+            if(ballX > paddleX && ballX < paddleX + paddleWidth) { dy = -dy; }
+            else {
+                gameActive = false;
+                saveScore().then(() => { alert("GAME OVER!"); location.reload(); });
+            }
+        }
+
+        bricks.forEach(col => col.forEach(b => {
+            if(b.status === 1 && ballX > b.x && ballX < b.x+60 && ballY > b.y && ballY < b.y+18) {
+                dy = -dy; b.status = 0; score += 10;
+                document.getElementById("score").innerText = score;
+            }
+        }));
+        ballX += dx; ballY += dy;
+        requestAnimationFrame(draw);
+    }
+
+    initBricks();
+    loadRanking(); // ランキング読み込み
+    draw(); // ゲーム開始！
+</script>
+</body>
+</html>
